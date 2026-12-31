@@ -1,0 +1,17 @@
+[package]
+name = "mobilemic"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = "0.38.1"
+
+[target."cfg(windows)".dependencies]
+cpal = "0.18.2"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Devices_Bluetooth", "Win32_System_Com"] }
+
+[target."cfg(target_os = \"linux\")".dependencies]
+bluer = { version = "0.17.4", features = ["bluetoothd", "rfcomm"] }
+futures = "0.3.34"
+libc = "0.2.192"
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "io-util", "time", "signal"] }
