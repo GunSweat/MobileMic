@@ -1,18 +1,44 @@
 //! A PipeWire/PulseAudio pipe source: whatever is written to its FIFO is what apps record.
 
+use crate::app::Shared;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::Command;
+use std::sync::Arc;
 
-const NAME: &str = "MobileMic";
 /// One page: about 43 ms of audio, which bounds the delay when nobody is recording.
 const PIPE_BYTES: usize = 4096;
 
 pub struct VirtualMic {
-    fifo: File,
+    fifo: Arc<File>,
     module: String,
+    /// The default source before we took it over.
+    previous: Option<String>,
+}
+
+/// Writes into the microphone from another thread.
+pub struct Sink(Arc<File>);
+
+impl Sink {
+    /// Never blocks. Audio that does not fit is dropped.
+    pub fn write(&self, pcm: &[u8]) {
+        // Pipe writes up to PIPE_BUF are all or nothing, so samples stay whole.
+        for chunk in pcm.chunks(PIPE_BYTES.min(libc::PIPE_BUF)) {
+            if (&*self.0).write(chunk).is_err() {
+                break;
+            }
+        }
+    }
+}
+
+/// Debug builds can use another name, to test next to a running MobileMic.
+fn name() -> String {
+    cfg!(debug_assertions)
+        .then(|| std::env::var("MOBILEMIC_SOURCE").ok())
+        .flatten()
+        .unwrap_or_else(|| "MobileMic".into())
 }
 
 fn pactl(args: &[&str]) -> io::Result<String> {
@@ -30,7 +56,7 @@ fn unload_stale() -> io::Result<()> {
         let ours = line.contains("module-pipe-source")
             && line
                 .split_whitespace()
-                .any(|w| w == format!("source_name={NAME}"));
+                .any(|w| w == format!("source_name={}", name()));
         if let (true, Some(id)) = (ours, line.split_whitespace().next()) {
             pactl(&["unload-module", id])?;
         }
@@ -39,7 +65,11 @@ fn unload_stale() -> io::Result<()> {
 }
 
 impl VirtualMic {
-    pub fn create() -> io::Result<Self> {
+    pub fn create(_: &Shared) -> Result<Self, String> {
+        Self::open().map_err(|e| format!("Could not create the microphone: {e}"))
+    }
+
+    fn open() -> io::Result<Self> {
         unload_stale()?;
         let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
         let path = format!("{dir}/mobilemic.fifo");
@@ -47,8 +77,8 @@ impl VirtualMic {
         let module = pactl(&[
             "load-module",
             "module-pipe-source",
-            &format!("source_name={NAME}"),
-            &format!("source_properties=device.description={NAME}"),
+            &format!("source_name={}", name()),
+            &format!("source_properties=device.description={}", name()),
             &format!("file={path}"),
             "format=s16le",
             "rate=48000",
@@ -69,22 +99,35 @@ impl VirtualMic {
                 PIPE_BYTES as libc::c_int,
             )
         };
-        Ok(Self { fifo, module })
+        Ok(Self {
+            fifo: Arc::new(fifo),
+            module,
+            previous: None,
+        })
     }
 
-    /// Never blocks. Audio that does not fit is dropped.
-    pub fn write(&mut self, pcm: &[u8]) {
-        // Pipe writes up to PIPE_BUF are all or nothing, so samples stay whole.
-        for chunk in pcm.chunks(PIPE_BYTES.min(libc::PIPE_BUF)) {
-            if self.fifo.write(chunk).is_err() {
-                break;
+    pub fn sink(&self) -> Sink {
+        Sink(self.fifo.clone())
+    }
+
+    /// Makes apps record from this microphone, or puts the old choice back.
+    pub fn set_default(&mut self, on: bool) -> io::Result<()> {
+        if on {
+            let current = pactl(&["get-default-source"])?;
+            if current != name() {
+                self.previous = Some(current);
             }
+            pactl(&["set-default-source", &name()])?;
+        } else if let Some(previous) = self.previous.take() {
+            pactl(&["set-default-source", &previous])?;
         }
+        Ok(())
     }
 }
 
 impl Drop for VirtualMic {
     fn drop(&mut self) {
+        let _ = self.set_default(false);
         let _ = pactl(&["unload-module", &self.module]);
     }
 }
@@ -97,12 +140,17 @@ mod tests {
     #[test]
     #[ignore = "needs a running audio server"]
     fn creates_source_and_write_never_blocks() {
-        let listed = || pactl(&["list", "short", "sources"]).unwrap().contains(NAME);
-        let mut mic = VirtualMic::create().unwrap();
+        let listed = || {
+            pactl(&["list", "short", "sources"])
+                .unwrap()
+                .contains(&name())
+        };
+        let mic = VirtualMic::open().unwrap();
+        let sink = mic.sink();
         assert!(listed());
         let start = Instant::now();
         for _ in 0..1000 {
-            mic.write(&[0; 960]);
+            sink.write(&[0; 960]);
         }
         assert!(start.elapsed() < Duration::from_secs(1));
         drop(mic);

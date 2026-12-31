@@ -12,4 +12,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "MobileMic"
-include(":app")
+include(":app", ":pmb")
+// The shared PC to phone library (git submodule).
+project(":pmb").projectDir = file("../pmb/android")
