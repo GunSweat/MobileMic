@@ -32,7 +32,8 @@ Start the PC app and open MobileMic on the phone.
 
 - **Bluetooth:** pick your paired PC and tap **Connect**.
 - **Wi-Fi:** choose "Wi-Fi or USB", tap **Find my PC** (or type the address shown
-  in the PC window), tap **Connect** and press **Accept** on the PC.
+  in the PC window), tap **Connect** and press **Accept** on the PC. The first
+  time, check that the PC and the phone show the same six digits.
 - **USB cable:** with USB debugging on, run `adb reverse tcp:47601 tcp:47601`,
   use the address `127.0.0.1` and connect as with Wi-Fi.
 
@@ -49,8 +50,14 @@ disconnect.
 microphone (Linux), keep the window on top.
 
 ## Safety
-Network phones need **Accept** on the PC every time; Bluetooth only lets paired
-phones in. Wi-Fi audio is **not encrypted**, so use it on networks you trust.
+The audio is encrypted. A new phone on the network needs **Accept** on the PC;
+compare the six digits on both before you accept. After that the two know each
+other and connect without asking. **Forget** in the PC window removes a phone.
+Bluetooth only lets paired phones in.
+
+## Updating from 1.0
+Update both the phone and the PC app: the link is encrypted now, and old and new
+do not talk to each other.
 
 ## Updating from 0.1
 Update both the phone and the PC app: 1.0 uses a new protocol.

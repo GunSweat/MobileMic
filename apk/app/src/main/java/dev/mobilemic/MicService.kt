@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import dev.pmb.Link
+import dev.pmb.PhoneTrust
 import dev.pmb.Overlay
 import dev.pmb.Ui
 import dev.pmb.Wire
@@ -124,18 +125,19 @@ class MicService : Service() {
         muted = false
         talking = false
         val open: () -> Link
+        val trust = PhoneTrust(this)
         try {
             if (settings.bluetooth) {
                 val adapter = getSystemService(BluetoothManager::class.java).adapter
                 val device = adapter.getRemoteDevice(settings.device)
                 val bluetooth = device.createRfcommSocketToServiceRecord(SERVICE_UUID)
                 socket = bluetooth
-                open = { Link.bluetooth(bluetooth, APP, 0) }
+                open = { Link.bluetooth(bluetooth, APP, 0, trust) }
             } else {
                 val tcp = Socket()
                 val host = settings.host
                 socket = tcp
-                open = { Link.tcp(tcp, host, PORT, APP, 0, 0) }
+                open = { Link.tcp(tcp, host, PORT, APP, 0, 0, trust) }
             }
         } catch (e: IOException) {
             return finish("Bluetooth error: ${e.message}")

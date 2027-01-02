@@ -84,6 +84,7 @@ impl Window {
         if let Some(request) = &status.request {
             ui::card(ui, |ui| {
                 ui::title(ui, &format!("{} wants to be your microphone", request.name));
+                ui::code(ui, &request.code);
                 ui.horizontal(|ui| {
                     if ui::primary(ui, "Accept") {
                         request.answer(true);
@@ -125,6 +126,10 @@ impl Window {
                     }
                 }
             });
+        }
+
+        if status.session.is_none() && status.request.is_none() {
+            ui::phones(ui, &self.host);
         }
 
         let audio_error = self.app.audio_error.lock().unwrap().clone();
